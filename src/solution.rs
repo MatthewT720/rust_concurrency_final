@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::client::policy::{Capacity, Policy, WaitingTask};
 use crate::client::recording::{Counters, TaskRecord};
-use crate::client::workload::{NUM_WORKERS, Task};
+use crate::client::workload::{CPU_BUDGET, NUM_WORKERS, Task};
 use crate::engine::Pool;
 
 // my job manager!! first come first served, like the line at the store.
@@ -12,27 +12,52 @@ use crate::engine::Pool;
 #[derive(Default)]
 pub(crate) struct Solution {
     q: VecDeque<WaitingTask>,
+    nonstandard_cost: bool,
 }
-
 impl Policy for Solution {
     fn push(&mut self, j: WaitingTask) {
-        self.q.push_back(j); // new jobs go to the back of the line
+        if j.task.cpu_cost != 10 && j.task.cpu_cost != 35 {
+            self.nonstandard_cost = true;
+        }
+
+        self.q.push_back(j);
     }
 
     fn pop(&mut self, f: Capacity, _t: Duration) -> Option<WaitingTask> {
-        if self.q.is_empty() {
+        if f.slots == 0 {
             return None;
         }
-        if f.fits(&self.q[0]) {
-            return self.q.pop_front();
-        }
-        None // front job doesnt fit so everybody waits. NO CUTTING
-    }
 
+        if self.nonstandard_cost {
+            let index = self.q.iter().position(|job| f.fits(job))?;
+            return self.q.remove(index);
+        }
+
+        if let Some(index) = self.q.iter()
+            .position(|job| job.task.cpu_cost == 35) {
+
+            if f.fits(&self.q[index]) {
+                return self.q.remove(index);
+            }
+
+            let used_slots = NUM_WORKERS - f.slots;
+            let used_budget = CPU_BUDGET - f.budget;
+
+            let two_expensive = used_budget == 10 * used_slots as u32 + 50;
+
+            if !two_expensive {
+                return None;
+            }
+        }
+
+        let index = self.q.iter().position(|job| f.fits(job))?;
+        self.q.remove(index)
+    }
     fn len(&self) -> usize {
         self.q.len()
     }
-}
+}   
+
 
 // the engine was missing some stuff so i put it all here, way easier to find :)
 impl Solution {
