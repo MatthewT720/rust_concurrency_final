@@ -309,3 +309,61 @@ fn compare_solution_with_baseline() {
         100.0 * (baseline - candidate) / baseline
     );
 }
+
+#[test]
+fn worker_execution_intervals_overlap() {
+    let mut jobs = tasks(8, 10);
+
+    for job in &mut jobs {
+        job.duration_ms = 200;
+    }
+
+    let r = run_tasks(jobs, Duration::ZERO);
+
+    assert_eq!(r.counters.completed, 8);
+
+    assert!(r.tasks.iter().any(|a| {
+        r.tasks.iter().any(|b| {
+            a.worker_id != b.worker_id
+                && a.start < b.finish
+                && b.start < a.finish
+        })
+    }), "Jobs on different workers never overlapped");
+}
+
+#[test]
+fn budget_is_reserved_at_dispatch_not_start() {
+    let mut c = Counters::default();
+
+    let task = tasks(1, 35).pop_front().unwrap();
+
+    Solution::on_dispatch(&mut c, &task);
+
+    assert_eq!(c.workers_reserved, 1);
+    assert_eq!(c.cpu_reserved, 35);
+    assert_eq!(c.peak_cpu, 35);
+    assert_eq!(c.dispatched, 1);
+    assert_eq!(Solution::free_cap(&c).budget, 65);
+
+    Solution::on_start(&mut c, &task);
+
+    assert_eq!(c.cpu_reserved, 35);
+    assert_eq!(c.started, 1);
+}
+
+#[test]
+fn empty_queue_only_stops_after_arrivals_close() {
+    let c = Counters {
+        arrived: 1,
+        dispatched: 1,
+        started: 1,
+        completed: 1,
+        ..Counters::default()
+    };
+
+    assert!(!Solution::should_stop(&c, true, false));
+
+    assert!(!Solution::should_stop(&c, false, true));
+
+    assert!(Solution::should_stop(&c, true, true));
+}
