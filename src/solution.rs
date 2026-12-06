@@ -41,18 +41,20 @@ impl Solution {
     pub(crate) fn on_dispatch(c: &mut Counters, _t: &Task) {
         c.workers_reserved += 1;
         c.dispatched += 1;
+        c.cpu_reserved += _t.cpu_cost;
+
         if c.workers_reserved > c.peak_workers {
             c.peak_workers = c.workers_reserved;
+        }
+
+        if c.cpu_reserved > c.peak_cpu {
+            c.peak_cpu = c.cpu_reserved;
         }
     }
 
     // ok NOW the job is actually running so NOW it uses budget. zero wasted budget
     pub(crate) fn on_start(c: &mut Counters, t: &Task) {
         c.started += 1;
-        c.cpu_reserved += t.cpu_cost;
-        if c.cpu_reserved > c.peak_cpu {
-            c.peak_cpu = c.cpu_reserved;
-        }
     }
 
     // how many workers and how much budget are free. the min(100) is just so it cant
